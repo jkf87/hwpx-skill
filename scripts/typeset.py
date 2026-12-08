@@ -106,6 +106,22 @@ def wrapped_lines(text: str, height: int, available: float) -> int:
     return max(total, 1)
 
 
+def shortest_line(text: str, height: int, available: float) -> float:
+    """Width of the shortest line when the text breaks between words (greedy)."""
+    space = char_em(" ") * height
+    shortest = float("inf")
+    for segment in text.split("\n"):
+        used = 0.0
+        for word in re.split(r" +", segment.strip()):
+            width = min(text_width(word, height), available)
+            if used and used + space + width > available:
+                shortest = min(shortest, used)
+                used = 0.0
+            used += (space if used else 0.0) + width
+        shortest = min(shortest, used)
+    return shortest
+
+
 # ── glue: words that must stay on one line ─────────────────────────────────
 # Words that count or measure the number in front of them. One list for every
 # kind of document; it is grouped only so that it is easy to extend.
@@ -124,11 +140,15 @@ _HANGUL = re.compile("[가-힣]")
 _CORE = re.compile(r"[^0-9A-Za-z가-힣○]")
 
 
-def glue_text(text: str, *, tail: bool = False) -> str:
+def glue_text(text: str, *, tail: bool = False, shortest=None) -> str:
     """Replace selected spaces with U+00A0. Wording is never changed.
 
     tail=True also binds a last word of four characters or fewer to the word
     before it, so a one-word line cannot be left behind (word-break paragraphs).
+    shortest: optional function text -> width of its shortest line, from a
+    caller that knows the line width (a table cell). A tail join is then kept
+    only when the shortest line does not get shorter, so the glue cannot trade
+    a short last line for a shorter line in front of it.
     """
     # citation "(Author, 2026)": the year never starts a line on its own
     text = re.sub(
@@ -169,7 +189,10 @@ def glue_text(text: str, *, tail: bool = False) -> str:
                 and _HANGUL.search(last)
                 and len(_CORE.sub("", piece)) <= 2 * TAIL_WORD_CHARS
             ):
-                text = text[:index] + NBSP + text[index + 1 :]
+                joined = text[:index] + NBSP + text[index + 1 :]
+                if shortest is not None and shortest(joined) < shortest(text):
+                    break
+                text = joined
             else:
                 break
     return text
@@ -332,7 +355,7 @@ def _apply_nbsp(t) -> int:
     return changed
 
 
-def _glue_paragraph(paragraph, *, tail: bool) -> int:
+def _glue_paragraph(paragraph, *, tail: bool, shortest=None) -> int:
     """Glue inside one paragraph. Tail glue needs the paragraph as one string,
     so it is only attempted when the paragraph is a single plain text run."""
     texts = [t for run in _own_runs(paragraph) for t in run.findall(HP + "t")]
@@ -346,7 +369,7 @@ def _glue_paragraph(paragraph, *, tail: bool) -> int:
             last_slot = tail and len(plain) == 1 and t is plain[0] and (
                 (owner is t and len(t) == 0) or (len(t) and owner is t[-1])
             )
-            glued = glue_text(value, tail=last_slot)
+            glued = glue_text(value, tail=last_slot, shortest=shortest)
             if glued != value:
                 setattr(owner, attribute, glued)
         changed += _apply_nbsp(t)
@@ -485,16 +508,9 @@ def _typeset_table(table, styles, heights, body_height, report) -> None:
             else 0
         )
     # 1) widths: what each column wants, and what it cannot go below.
-    #    What is measured as one piece is also written as one piece: a pair
-    #    that is one token (number + unit, a date, "(천 원)") and a short last
-    #    Korean word get a non-breaking space in the cell. Measuring alone is
-    #    not enough, because a renderer breaks at any plain space once the line
-    #    is full. glue_cells=False leaves the cell text as it was.
-    for row in rows:
-        for tc in row:
-            for p in _cell_paragraphs(tc):
-                if report["glue_cells"]:
-                    report["glued"] += _glue_paragraph(p, tail=True)
+    #    Pairs that belong together (number + unit, a date, "(천 원)", a short
+    #    last word) are measured as one unbreakable piece, so the column is
+    #    made wide enough for them. Step 3 writes the same pieces into the cell.
     slack = 1.5 * HWPUNIT_PER_MM
     prefs, mins, mins_tight = [], [], []
     for j in range(count):
@@ -547,16 +563,23 @@ def _typeset_table(table, styles, heights, body_height, report) -> None:
                     "paraPrIDRef",
                     styles.derive(p.get("paraPrIDRef"), align=align, word_unit=True),
                 )
-                text = paragraph_text(p)
                 height = max(
                     (heights.get(run.get("charPrIDRef"), 1000) for run in _own_runs(p)),
                     default=1000,
                 )
+                # What was measured as one piece is written as one piece:
+                # measuring alone does not bind a renderer, which breaks at any
+                # plain space once the line is full. A tail join that would
+                # leave a shorter line in front of it is not made (glue_text).
+                if report["glue_cells"]:
+                    report["glued"] += _glue_paragraph(
+                        p,
+                        tail=True,
+                        shortest=lambda value, h=height, w=available: shortest_line(value, h, w),
+                    )
+                text = paragraph_text(p)
                 percent = styles.facts(p.get("paraPrIDRef")).get("line_percent", 160)
-                lines = sum(
-                    wrapped_lines(" ".join(cell_words(line)), height, available)
-                    for line in text.split("\n")
-                )
+                lines = wrapped_lines(text, height, available)
                 cell_need += round(lines * height * percent / 100)
                 tallest = max(tallest, height)
             needed = max(needed, cell_need + round(tallest * ROW_PAD_EM))

@@ -36,6 +36,11 @@ check("두 낱말 짧은 값은 한 덩어리", typeset.cell_words("연수원 1�
 check("둘째 낱말이 길면 나눔", typeset.cell_words("연수원 제2세미나실") == ["연수원", "제2세미나실"])
 check("긴 값은 낱말로 나눔", len(typeset.cell_words("수요 조사와 강사 공개 모집")) >= 3)
 check("시설·기간 단위도 묶음", typeset.glue_text("본관 3 층 2 실에서 4 주 동안") == "본관 3\u00a0층 2\u00a0실에서 4\u00a0주 동안")
+narrow = lambda value: typeset.shortest_line(value, 1000, 10000)  # 약 10자 너비  # noqa: E731
+check("가장 짧은 줄 어림", round(typeset.shortest_line("학생 자치회 의견 반영", 1000, 10000) / 1000, 1) == 1.9)
+check("칸에서는 가장 짧은 줄이 더 짧아지지 않을 때만 묶음",
+      typeset.glue_text("학생 자치회 의견 반영", tail=True, shortest=narrow) == "학생 자치회 의견\u00a0반영"
+      and typeset.glue_text("학생 자치회 의견 반영", tail=True) == "학생 자치회\u00a0의견\u00a0반영")
 check("순번 열(1..n)은 가운데", typeset.column_alignment(["1", "2", "3", "4"]) == "CENTER")
 check("1부터 잇지 않는 정수 열은 오른쪽", typeset.column_alignment(["12", "7", "30"]) == "RIGHT" and typeset.column_alignment(["2", "3", "4"]) == "RIGHT")
 check("단위 붙은 수량 열은 오른쪽", typeset.column_alignment(["1명", "2명", "3명"]) == "RIGHT" and typeset.column_alignment(["3층", "12실"]) == "RIGHT")
