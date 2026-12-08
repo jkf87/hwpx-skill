@@ -104,5 +104,24 @@ else:
         check("render.json 저장", (tmp / "render" / "render.json").is_file())
         check("시각 승인은 하지 않음", report["visual_review"]["status"] == "not_run")
 
+        long_md = tmp / "long.md"
+        long_md.write_text("# 일정\n\n| 회차 | 과정명 |\n| --- | --- |\n" + "".join(
+            f"| {i} | 수업 자료 만들기 {i}단계 과정 |\n" for i in range(1, 61)) + "\n표 뒤의 문단이다.\n", encoding="utf-8")
+        long_out = tmp / "long.hwpx"
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "md2hwpx.py"), str(long_md), "-o", str(long_out)],
+                       capture_output=True, text=True, check=True)
+        before = long_out.read_bytes()
+        with mock.patch.object(render_hwpx, "_find_chrome", return_value=None):
+            report = render_hwpx.render_document(long_out, tmp / "render_long", engine="rhwp")
+        check("쪽을 넘는 표: 미리보기 보정을 기록", len(report.get("rhwp_adjustments", [])) == 1, str(report.get("rhwp_adjustments")))
+        check("원본 파일은 그대로", long_out.read_bytes() == before)
+        check("미리보기 사본은 남기지 않음", not (tmp / "render_long" / ".rhwp-preview.hwpx").exists())
+        last = (tmp / "render_long" / report["svgs"][-1]).read_text(encoding="utf-8")
+        check("표 뒤 문단이 쪽 안에 그려짐", report["pages"] >= 2 and any(
+            "표뒤의문단이다" in line["text"] and line["y"] < report["height"] for line in page_review.lines(last)))
+        with mock.patch.object(render_hwpx, "_find_chrome", return_value=None):
+            short = render_hwpx.render_document(out, tmp / "render_short", engine="rhwp")
+        check("표가 쪽을 넘지 않는 문서는 보정 없음", "rhwp_adjustments" not in short)
+
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

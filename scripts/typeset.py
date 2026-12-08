@@ -9,7 +9,8 @@ discipline reaches every document kind:
                          as wide as the marker (the text itself is untouched)
   * data-table cells  -> aligned by what the column holds, breaks between words
   * data-table grid   -> column widths and row heights taken from the text
-  * long data tables  -> repeat their header row (page split is opt-in)
+  * long data tables  -> leave the text line so they split at a page edge
+                         and repeat their header row
   * words that belong together (number + unit, dates, a short last word)
                       -> joined with a non-breaking space in running text and
                          list items; in table cells the column is widened instead
@@ -513,22 +514,19 @@ def _typeset_table(table, styles, heights, body_height, report) -> None:
         table_height += needed
     size.set("height", str(table_height))
     report["tables"] += 1
-    # 4) a table that can outgrow the rest of a page repeats its header row.
-    #    Hancom repeats the header and splits a table at a page edge only when
-    #    the table is not treated as a character. That switch changes how the
-    #    table is anchored, so it is opt-in (split_long_tables) until the result
-    #    is confirmed in Hancom; the vendored rhwp 0.7.10 pushes the content
-    #    after such a table down by the height of its first part.
+    # 4) a table that can cross a page edge is taken out of the text line.
+    #    Hancom moves a table that is "treated as a character" to the next page
+    #    as one block and never repeats its header row (measured in Hancom 2022
+    #    by hangeul-gosu, refs/hwpx-features.md). Only a table that is not
+    #    treated as a character splits between rows and repeats the header, so
+    #    the two attributes are always set together. Not confirmed in Hancom
+    #    from this repository.
     if body_height and table_height > body_height * LONG_TABLE_RATIO:
-        table.set("repeatHeader", "1")
         report["long_tables"] += 1
         position = table.find(HP + "pos")
-        if (
-            report["split_long_tables"]
-            and position is not None
-            and position.get("treatAsChar") == "1"
-        ):
+        if report["split_long_tables"] and position is not None:
             position.set("treatAsChar", "0")
+            table.set("repeatHeader", "1")
             report["split_tables"] += 1
 
 
@@ -627,13 +625,14 @@ def apply_typesetting(
     path: Path,
     output: Path | None = None,
     *,
-    split_long_tables: bool = False,
+    split_long_tables: bool = True,
     glue_cells: bool = False,
 ) -> dict:
     """Run the pass on one HWPX. Content must survive, else nothing is written.
 
-    split_long_tables: also turn "treat as character" off for long data tables
-    so Hancom can split them at a page edge. Confirm the result in Hancom.
+    split_long_tables: turn "treat as character" off and header repeat on for
+    data tables taller than half the body, so Hancom can split them at a page
+    edge. False leaves such tables as the generator made them.
     glue_cells: also insert non-breaking spaces inside table cells. Off by
     default because it puts an inline control between words of the cell text.
     """
@@ -695,9 +694,10 @@ def main() -> int:
     parser.add_argument("input", type=Path)
     parser.add_argument("--output", "-o", type=Path)
     parser.add_argument(
-        "--split-long-tables",
+        "--keep-long-tables-inline",
         action="store_true",
-        help='turn "treat as character" off for long data tables (confirm in Hancom)',
+        help='leave long data tables "treated as a character" (no page split, '
+        "no header repeat in Hancom)",
     )
     parser.add_argument(
         "--glue-cells",
@@ -714,7 +714,7 @@ def main() -> int:
     try:
         report = apply_typesetting(
             target,
-            split_long_tables=args.split_long_tables,
+            split_long_tables=not args.keep_long_tables_inline,
             glue_cells=args.glue_cells,
         )
     except Exception as exc:  # noqa: BLE001 - CLI reports instead of crashing

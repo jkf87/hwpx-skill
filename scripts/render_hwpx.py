@@ -9,9 +9,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
+import zipfile
 from hancom_worker import run_hancom
 
 CHROME_CANDIDATES = (
@@ -75,6 +77,38 @@ def _rasterize(pdf: Path, output: Path) -> list[str]:
     return [str(p) for p in sorted(output.glob("page-*.png"))]
 
 
+_FLOW_TABLE = re.compile(
+    rb'(<hp:tbl\b[^>]*\btextWrap="TOP_AND_BOTTOM"[^>]*\brepeatHeader="1"[^>]*>\s*'
+    rb'<hp:sz\b[^>]*/>\s*<hp:pos\b[^>]*?)\btreatAsChar="0"'
+)
+
+
+def _rhwp_preview_copy(source: Path, target: Path) -> int:
+    """Copy for the vendored rhwp 0.7.10 only; the source file is not changed.
+
+    rhwp 0.7.10 splits a table that is treated as a character and repeats its
+    header, but after a split table that is NOT treated as a character it places
+    the following content too low (by the height of the part on the first page)
+    and can draw it below the page. Hancom does the opposite on both counts. So
+    header-repeating flow tables are drawn as inline tables in the preview copy.
+    Returns the number of tables changed; 0 means no copy was written.
+    """
+    changed = 0
+    with zipfile.ZipFile(source) as archive:
+        entries = [(info, archive.read(info.filename)) for info in archive.infolist()]
+    replaced = []
+    for info, data in entries:
+        if re.fullmatch(r"Contents/section\d+\.xml", info.filename):
+            data, count = _FLOW_TABLE.subn(rb'\1treatAsChar="1"', data)
+            changed += count
+        replaced.append((info, data))
+    if changed:
+        with zipfile.ZipFile(target, "w") as archive:
+            for info, data in replaced:
+                archive.writestr(info, data)
+    return changed
+
+
 def _render_rhwp(source: Path, output: Path) -> dict:
     """rhwp SVG per page, page facts, and PNG when a Chromium browser exists."""
     from page_review import review_pages
@@ -89,17 +123,28 @@ def _render_rhwp(source: Path, output: Path) -> dict:
         }
     output.mkdir(parents=True, exist_ok=True)
     script = Path(__file__).resolve().with_name("rhwp_render.mjs")
-    run = subprocess.run(
-        [node, str(script), str(source), str(output)],
-        capture_output=True,
-        encoding="utf-8",
-        timeout=120,
-    )
+    preview = output / ".rhwp-preview.hwpx"
+    adjusted = _rhwp_preview_copy(source, preview)
+    try:
+        run = subprocess.run(
+            [node, str(script), str(preview if adjusted else source), str(output)],
+            capture_output=True,
+            encoding="utf-8",
+            timeout=120,
+        )
+    finally:
+        preview.unlink(missing_ok=True)
     try:
         report = json.loads(run.stdout)
     except ValueError:
         report = {"ok": False, "message": (run.stderr or run.stdout)[-400:]}
     report.update(engine="rhwp", fidelity="approximate; Hancom is the final check")
+    if adjusted:
+        report["rhwp_adjustments"] = [
+            f"{adjusted} header-repeating flow table(s) drawn as inline tables: "
+            "rhwp 0.7.10 misplaces the content after a split flow table. Page "
+            "split and header repeat of these tables are not confirmed in Hancom."
+        ]
     if not report.get("ok"):
         report["status"] = "failed"
         return report

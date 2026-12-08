@@ -173,6 +173,24 @@ with tempfile.TemporaryDirectory() as td:
     typeset.apply_typesetting(glued, glue_cells=True)
     check("glue_cells는 선택 사항", "2027.<hp:nbSpace/>1.<hp:nbSpace/>4." in section(glued))
 
+    long_md = tmp / "long.md"
+    long_md.write_text("# 일정\n\n| 회차 | 과정명 | 장소 |\n| --- | --- | --- |\n" + "".join(
+        f"| {i} | 수업 자료 만들기 {i}단계 과정 | 연수원 {i % 3 + 1}실 |\n" for i in range(1, 41)), encoding="utf-8")
+    long_raw, long_done, long_inline = tmp / "long_raw.hwpx", tmp / "long.hwpx", tmp / "long_inline.hwpx"
+    for target, flags in ((long_raw, ["--no-typeset"]), (long_done, [])):
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "md2hwpx.py"), str(long_md), "-o", str(target), *flags],
+                       capture_output=True, text=True, check=True)
+    def table_flags(path):
+        x = section(path)
+        return (re.search(r'<hp:tbl [^>]*repeatHeader="(\d)"', x).group(1),
+                re.search(r'<hp:pos [^>]*treatAsChar="(\d)"', x).group(1))
+    check("생성기는 표를 글자처럼 취급", table_flags(long_raw) == ("0", "1"))
+    check("긴 표는 글자처럼 취급을 끄고 머리행 반복(둘을 함께)", table_flags(long_done) == ("1", "0"), str(table_flags(long_done)))
+    long_inline.write_bytes(long_raw.read_bytes())
+    typeset.apply_typesetting(long_inline, split_long_tables=False)
+    check("끄면 두 속성 모두 그대로", table_flags(long_inline) == ("0", "1"), str(table_flags(long_inline)))
+    check("짧은 표는 글자처럼 취급 유지", table_flags(done) == ("0", "1"), str(table_flags(done)))
+
     validate = subprocess.run([sys.executable, str(ROOT / "scripts" / "validate.py"), str(done)],
                               capture_output=True, text=True)
     check("validate 통과", validate.returncode == 0, validate.stdout[-200:])
