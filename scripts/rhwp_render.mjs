@@ -36,6 +36,14 @@ function scopeIds(svg, page) {
 }
 
 
+function svgSize(svg) {
+  const root = svg.match(/<svg\b[^>]*>/)?.[0] ?? "";
+  const width = Number.parseFloat(root.match(/\swidth="([\d.]+)"/)?.[1]);
+  const height = Number.parseFloat(root.match(/\sheight="([\d.]+)"/)?.[1]);
+  return Number.isFinite(width) && Number.isFinite(height) ? { width, height } : null;
+}
+
+
 async function main() {
   const [inputPath, outputDir] = process.argv.slice(2);
   if (!inputPath || !outputDir) {
@@ -56,20 +64,20 @@ async function main() {
       ? document.pageCount()
       : JSON.parse(document.getDocumentInfo()).pageCount;
     fs.mkdirSync(outputDir, { recursive: true });
-    const files = [];
+    const pageDetails = [];
     const scoped = [];
     let width = 793.7;
     let height = 1122.5;
     for (let page = 0; page < pages; page += 1) {
       const svg = document.renderPageSvg(page);
-      const size = svg.match(/<svg[^>]*\swidth="([\d.]+)"[^>]*\sheight="([\d.]+)"/);
+      const size = svgSize(svg);
       if (size && page === 0) {
-        width = Number(size[1]);
-        height = Number(size[2]);
+        width = size.width;
+        height = size.height;
       }
       const name = `page-${String(page + 1).padStart(3, "0")}.svg`;
       fs.writeFileSync(path.join(outputDir, name), svg);
-      files.push(name);
+      pageDetails.push({ page: page + 1, svg: name, size_px: size });
       scoped.push(scopeIds(svg, page));
     }
     const css = `@page{size:${width}px ${height}px;margin:0}`
@@ -79,14 +87,24 @@ async function main() {
       path.join(outputDir, "pages.html"),
       `<!doctype html><meta charset="utf-8"><style>${css}</style>${scoped.join("\n")}`,
     );
+    const warnings = JSON.parse(document.getValidationWarnings());
+    const entries = warnings.warnings ?? [];
+    const kinds = Object.create(null);
+    for (const warning of entries) {
+      kinds[warning.kind] = (kinds[warning.kind] ?? 0) + 1;
+    }
     process.stdout.write(JSON.stringify({
       ok: true,
       engine: "rhwp",
       pages,
       width,
       height,
-      svgs: files,
+      svgs: pageDetails.map((detail) => detail.svg),
       html: "pages.html",
+      page_details: pageDetails,
+      rhwp_version: rhwp.version(),
+      source_format: document.getSourceFormat(),
+      validation_warnings: { count: warnings.count ?? entries.length, kinds },
     }));
   } finally {
     document.free();
