@@ -107,7 +107,20 @@ def wrapped_lines(text: str, height: int, available: float) -> int:
 
 
 # ── glue: words that must stay on one line ─────────────────────────────────
-_UNITS = "원|명|곳|개|개월|시간|호|회|쪽|점|권|건|학급|차시"
+# Words that count or measure the number in front of them. One list for every
+# kind of document; it is grouped only so that it is easy to extend.
+_UNIT_WORDS = (
+    "원 달러 "  # money
+    "명 인 가구 세대 팀 "  # people
+    "개 건 곳 개소 종 대 점 매 장 부 권 편 쪽 면 "  # things and papers
+    "호 회 차 차시 차례 단계 가지 "  # turns and steps
+    "학급 학년 반 교 실 층 동 "  # rooms and groups
+    "년 개년 개월 월 주 일 시간 분 초 박 세 살 "  # time and age
+    "배"
+).split()
+_UNITS = "|".join(sorted(_UNIT_WORDS, key=len, reverse=True))
+TAIL_WORD_CHARS = 4  # a last word this short is not left alone on a line
+_HANGUL = re.compile("[가-힣]")
 _CORE = re.compile(r"[^0-9A-Za-z가-힣○]")
 
 
@@ -146,11 +159,38 @@ def glue_text(text: str, *, tail: bool = False) -> str:
             index = text.rfind(" ")
             if index <= 0:
                 break
-            if 1 <= len(_CORE.sub("", text[index:])) <= 4:
+            last = text[index:]
+            piece = text[max(text.rfind(" ", 0, index), 0) :]
+            # Only a Korean word: a Latin name or code keeps its plain spaces.
+            # The joined piece stays short (twice the tail length), or a narrow
+            # column would get a nearly empty line in front of it instead.
+            if (
+                1 <= len(_CORE.sub("", last)) <= TAIL_WORD_CHARS
+                and _HANGUL.search(last)
+                and len(_CORE.sub("", piece)) <= 2 * TAIL_WORD_CHARS
+            ):
                 text = text[:index] + NBSP + text[index + 1 :]
             else:
                 break
     return text
+
+
+def cell_words(line: str) -> list[str]:
+    """The pieces of one cell line that a column must not break.
+
+    Pairs that glue_text joins count as one word. A short value of two words
+    whose second word would be left alone on a line ("연수원 1실", "학교 수")
+    also counts as one word. Used for measuring; the text is not edited here.
+    """
+    words = glue_text(line, tail=True).split(" ")
+    if (
+        len(words) == 2
+        and 1 <= len(_CORE.sub("", words[1])) <= TAIL_WORD_CHARS
+        and _HANGUL.search(words[1])
+        and text_em(line) <= SHORT_CELL_EM
+    ):
+        return [NBSP.join(words)]
+    return words
 
 
 # ── column widths from content ─────────────────────────────────────────────
@@ -158,6 +198,10 @@ LONG_TABLE_RATIO = 0.5  # of the body height
 MIN_COL_MM = 8.0
 LONG_COL_MM = 30.0
 MAX_NEED_MM = 70.0
+SHORT_CELL_EM = 10.0
+# Room above and below the text of a row, as a share of the letter height
+# (both sides together). A row that wraps keeps the room a one-line row has.
+ROW_PAD_EM = 0.6
 
 
 def column_widths(
@@ -195,19 +239,23 @@ def column_widths(
 
 
 _NUMERIC = re.compile(
-    r"^[-+−△▲▽▼]?\s?\d[\d,]*(?:\.\d+)?\s?(?:%p?|원|천\s?원|백만\s?원|억\s?원|명|건|개|회|"
-    r"시간|점|배|부|권|일|세|쪽|차시|kg|km|m|㎡)?$"
+    r"^[-+−△▲▽▼]?\s?\d[\d,]*(?:\.\d+)?\s?(?:%p?|(?:천|만|백만|천만|억)\s?원|"
+    + _UNITS
+    + r"|kg|g|t|km|m|cm|mm|㎡|㎥|L|㎖|℃)?$"
 )
-SHORT_CELL_EM = 10.0
 # A header this short is kept on one line when the table has room for it.
 HEADER_KEEP_EM = 12.0
 
 
 def column_alignment(cells: list[str]) -> str:
-    """RIGHT for numbers, CENTER for short values, LEFT for sentences."""
+    """RIGHT for amounts, CENTER for short values and row numbers, LEFT for
+    sentences."""
     filled = [c.strip() for c in cells if c.strip() and c.strip() != "-"]
     if not filled:
         return "CENTER"
+    if len(filled) >= 2 and all(c.isdigit() for c in filled):
+        if [int(c) for c in filled] == list(range(1, len(filled) + 1)):
+            return "CENTER"  # 1, 2, 3, ...: a row number is a label, not an amount
     numeric = sum(bool(_NUMERIC.match(c)) for c in filled)
     if numeric / len(filled) >= 0.6:
         return "RIGHT"
@@ -437,14 +485,15 @@ def _typeset_table(table, styles, heights, body_height, report) -> None:
             else 0
         )
     # 1) widths: what each column wants, and what it cannot go below.
-    #    Cell text is not edited unless glue_cells is on: tools that search a
-    #    table by its raw text must still find it. Pairs that belong together (number + unit, dates,
-    #    a short last word) are instead measured as one unbreakable word, so
-    #    the column is made wide enough to keep them on one line.
-    if report["glue_cells"]:
-        for row in rows:
-            for tc in row:
-                for p in _cell_paragraphs(tc):
+    #    What is measured as one piece is also written as one piece: a pair
+    #    that is one token (number + unit, a date, "(천 원)") and a short last
+    #    Korean word get a non-breaking space in the cell. Measuring alone is
+    #    not enough, because a renderer breaks at any plain space once the line
+    #    is full. glue_cells=False leaves the cell text as it was.
+    for row in rows:
+        for tc in row:
+            for p in _cell_paragraphs(tc):
+                if report["glue_cells"]:
                     report["glued"] += _glue_paragraph(p, tail=True)
     slack = 1.5 * HWPUNIT_PER_MM
     prefs, mins, mins_tight = [], [], []
@@ -456,8 +505,7 @@ def _typeset_table(table, styles, heights, body_height, report) -> None:
             for line in _cell_text(row[j]).split("\n"):
                 width = text_width(line, height) * bold
                 longest = max(longest, width)
-                words = glue_text(line, tail=True).split(" ")
-                word = max(text_width(w, height) for w in words) * bold
+                word = max(text_width(w, height) for w in cell_words(line)) * bold
                 narrowest_tight = max(narrowest_tight, word)
                 keep_whole = r == 0 and text_em(line) <= HEADER_KEEP_EM
                 narrowest = max(narrowest, width if keep_whole else word)
@@ -492,6 +540,7 @@ def _typeset_table(table, styles, heights, body_height, report) -> None:
             )
             available = max(widths[j] - margins[j], 1)
             cell_need = vertical
+            tallest = 0
             for p in _cell_paragraphs(tc):
                 align = "CENTER" if r == 0 else aligns[j]
                 p.set(
@@ -504,9 +553,13 @@ def _typeset_table(table, styles, heights, body_height, report) -> None:
                     default=1000,
                 )
                 percent = styles.facts(p.get("paraPrIDRef")).get("line_percent", 160)
-                lines = wrapped_lines(glue_text(text, tail=True), height, available)
+                lines = sum(
+                    wrapped_lines(" ".join(cell_words(line)), height, available)
+                    for line in text.split("\n")
+                )
                 cell_need += round(lines * height * percent / 100)
-            needed = max(needed, cell_need)
+                tallest = max(tallest, height)
+            needed = max(needed, cell_need + round(tallest * ROW_PAD_EM))
         for j, tc in enumerate(row):
             cell_size = tc.find(HP + "cellSz")
             cell_size.set("width", str(widths[j]))
@@ -626,15 +679,16 @@ def apply_typesetting(
     output: Path | None = None,
     *,
     split_long_tables: bool = True,
-    glue_cells: bool = False,
+    glue_cells: bool = True,
 ) -> dict:
     """Run the pass on one HWPX. Content must survive, else nothing is written.
 
     split_long_tables: turn "treat as character" off and header repeat on for
     data tables taller than half the body, so Hancom can split them at a page
     edge. False leaves such tables as the generator made them.
-    glue_cells: also insert non-breaking spaces inside table cells. Off by
-    default because it puts an inline control between words of the cell text.
+    glue_cells: write the non-breaking spaces inside table cells too, so the
+    cell breaks where the column width was measured. False keeps the cell text
+    free of inline controls; the columns are then only measured that way.
     """
     path = Path(path)
     output = Path(output) if output else path
@@ -700,9 +754,9 @@ def main() -> int:
         "no header repeat in Hancom)",
     )
     parser.add_argument(
-        "--glue-cells",
+        "--plain-cells",
         action="store_true",
-        help="also insert non-breaking spaces inside table cells",
+        help="do not insert non-breaking spaces inside table cells",
     )
     args = parser.parse_args()
     if not args.input.is_file():
@@ -715,7 +769,7 @@ def main() -> int:
         report = apply_typesetting(
             target,
             split_long_tables=not args.keep_long_tables_inline,
-            glue_cells=args.glue_cells,
+            glue_cells=not args.plain_cells,
         )
     except Exception as exc:  # noqa: BLE001 - CLI reports instead of crashing
         print(json.dumps({"applied": False, "error": str(exc)}, ensure_ascii=False))

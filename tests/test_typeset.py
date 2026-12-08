@@ -31,6 +31,15 @@ def check(name, cond, detail=""):
         print(f"  ✗ {name} {detail}")
 
 
+print("[1-2] 칸 낱말·단위·순번 (FIX_1)")
+check("두 낱말 짧은 값은 한 덩어리", typeset.cell_words("연수원 1실") == ["연수원\u00a01실"] and typeset.cell_words("학교 수") == ["학교\u00a0수"])
+check("둘째 낱말이 길면 나눔", typeset.cell_words("연수원 제2세미나실") == ["연수원", "제2세미나실"])
+check("긴 값은 낱말로 나눔", len(typeset.cell_words("수요 조사와 강사 공개 모집")) >= 3)
+check("시설·기간 단위도 묶음", typeset.glue_text("본관 3 층 2 실에서 4 주 동안") == "본관 3\u00a0층 2\u00a0실에서 4\u00a0주 동안")
+check("순번 열(1..n)은 가운데", typeset.column_alignment(["1", "2", "3", "4"]) == "CENTER")
+check("1부터 잇지 않는 정수 열은 오른쪽", typeset.column_alignment(["12", "7", "30"]) == "RIGHT" and typeset.column_alignment(["2", "3", "4"]) == "RIGHT")
+check("단위 붙은 수량 열은 오른쪽", typeset.column_alignment(["1명", "2명", "3명"]) == "RIGHT" and typeset.column_alignment(["3층", "12실"]) == "RIGHT")
+
 MD = """# 운영 계획
 
 지역 주민의 평생학습 참여율은 2025년 31.2%에서 2026년 34.8%로 올랐다. 찾아가는 강좌를 월 2회 운영하고 강좌당 정원은 25 명으로 한다 (평생학습연구회, 2026).
@@ -122,7 +131,14 @@ with tempfile.TemporaryDirectory() as td:
 
     check("글 내용 보존", body(raw_sec) == body(sec))
     check("결정론(같은 입력 → 같은 section)", sec == section(again))
-    check("칸 글은 원문 그대로", "North Mini Code" in sec and "2027. 1. 4.~2. 26." in sec)
+    check("칸의 로마자 이름과 긴 낱말 사이 빈칸은 그대로", "North Mini Code" in sec and "수요 조사와 강사 공개 모집" in sec)
+    check("칸의 짧은 한글 꼬리 낱말은 앞말에 묶음", "점검<hp:nbSpace/>및<hp:nbSpace/>보수" in sec, re.findall(r"시설[^<]*<?[^<]*", sec)[:1])
+    check("칸 안에서도 한 덩어리(날짜·단위 괄호)는 묶음",
+          "2027.<hp:nbSpace/>1.<hp:nbSpace/>4.~2.<hp:nbSpace/>26." in sec and "예산(천<hp:nbSpace/>원)" in sec)
+    row_heights = [int(h) for h in re.findall(r'<hp:cellSz width="\d+" height="(\d+)"', sec)[::4]]
+    cell_margin = re.search(r'<hp:cellMargin [^>]*top="(\d+)" bottom="(\d+)"', sec)
+    two_lines = 2 * 1000 * 1.3 + int(cell_margin.group(1)) + int(cell_margin.group(2))
+    check("여러 줄 행은 글 높이보다 0.6em 높음", max(row_heights) >= two_lines + 600, f"{row_heights} {two_lines}")
     check("줄글에 묶음 빈칸", "월<hp:nbSpace/>2회" in sec and "25<hp:nbSpace/>명" in sec)
 
     widths = [int(w) for w in re.findall(r'<hp:cellSz width="(\d+)"', sec)[:4]]
@@ -170,8 +186,9 @@ with tempfile.TemporaryDirectory() as td:
 
     glued = tmp / "glued.hwpx"
     glued.write_bytes(raw.read_bytes())
-    typeset.apply_typesetting(glued, glue_cells=True)
-    check("glue_cells는 선택 사항", "2027.<hp:nbSpace/>1.<hp:nbSpace/>4." in section(glued))
+    typeset.apply_typesetting(glued, glue_cells=False)
+    check("glue_cells=False면 칸 글은 원문 그대로",
+          "2027. 1. 4.~2. 26." in section(glued) and "예산(천 원)" in section(glued))
 
     long_md = tmp / "long.md"
     long_md.write_text("# 일정\n\n| 회차 | 과정명 | 장소 |\n| --- | --- | --- |\n" + "".join(
@@ -190,6 +207,9 @@ with tempfile.TemporaryDirectory() as td:
     typeset.apply_typesetting(long_inline, split_long_tables=False)
     check("끄면 두 속성 모두 그대로", table_flags(long_inline) == ("0", "1"), str(table_flags(long_inline)))
     check("짧은 표는 글자처럼 취급 유지", table_flags(done) == ("0", "1"), str(table_flags(done)))
+    seq = [c for c in re.findall(r"<hp:tc\b.*?</hp:tc>", section(long_done), re.S)][3]
+    seq_pid = re.search(r'paraPrIDRef="(\d+)"', seq).group(1)
+    check("순번 열(1..n)은 가운데", 'horizontal="CENTER"' in para_pr(header(long_done), seq_pid))
 
     validate = subprocess.run([sys.executable, str(ROOT / "scripts" / "validate.py"), str(done)],
                               capture_output=True, text=True)
