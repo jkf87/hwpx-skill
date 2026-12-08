@@ -83,6 +83,7 @@ check("묶인 낱말은 한 덩어리", typeset.wrapped_lines(f"가나다{NB}라
 print("[2] 묶음 빈칸 규칙")
 check("수와 단위", typeset.glue_text("정원은 25 명이다") == f"정원은 25{NB}명이다")
 check("큰 수 단위", typeset.glue_text("100만 원을 준다") == f"100만{NB}원을 준다")
+check("수 없는 금액 단위", typeset.glue_text("예산(천 원)") == f"예산(천{NB}원)" and typeset.glue_text("억 원인 경우") == "억 원인 경우")
 check("날짜", typeset.glue_text("2026. 12. 31. 까지") == f"2026.{NB}12.{NB}31. 까지")
 check("횟수 앞말", typeset.glue_text("강좌를 월 2회 연다") == f"강좌를 월{NB}2회 연다")
 check("인용 연도", typeset.glue_text("있다 (홍길동, 2026).") == f"있다 (홍길동,{NB}2026).")

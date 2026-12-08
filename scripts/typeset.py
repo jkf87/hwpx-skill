@@ -128,6 +128,8 @@ def glue_text(text: str, *, tail: bool = False) -> str:
         lambda m: m.group(1) + NBSP + m.group(2),
         text,
     )
+    # money unit written without a number, as in a table header: "(천 원)"
+    text = re.sub(r"(?<=[천만억]) (?=원(?![가-힣]))", NBSP, text)
     # "월 2회", "약 30": the qualifier stays with its number
     text = re.sub(
         r"(?<![가-힣])(월|주|연|총|약|매월|매주) (\d)",
