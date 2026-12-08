@@ -265,6 +265,22 @@ def build(
             accent=tokens(spec).get("accent", "245A81"),
         )
         applied_profile = apply_profile(candidate, spec)
+        # Content-driven typesetting for the general Markdown path. Dedicated
+        # generators and the technical-report layout keep their own geometry.
+        typeset_report = {"applied": False, "reason": "not the general markdown path"}
+        if (
+            spec["kind"] == "markdown"
+            and spec.get("style", {}).get("layout") != "technical-report"
+        ):
+            if quality.get("typeset", True):
+                from typeset import apply_typesetting
+
+                try:
+                    typeset_report = apply_typesetting(candidate)
+                except Exception as exc:  # noqa: BLE001 - candidate stays untouched
+                    typeset_report = {"applied": False, "error": str(exc)}
+            else:
+                typeset_report = {"applied": False, "reason": "disabled by quality.typeset"}
         from layout_repair import repair_layout
 
         repairs = (
@@ -311,6 +327,7 @@ def build(
             report["ok"] = not quality.get("fail_on_warnings", False)
             report["status"] = "WARN" if report["ok"] else "FAIL"
         report["profile"] = applied_profile
+        report["typeset"] = typeset_report
         report["repairs"] = repairs
         report["metadata_date"] = {
             "value": spec["metadata_date"],

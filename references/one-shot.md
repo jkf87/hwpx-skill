@@ -57,6 +57,7 @@ draft가 true이면 제목에 [초안]을 붙이고 리포트에 draft/unknowns/
 - `required_text`: v1에서도 사용할 수 있는 필수 문구 배열.
 - `fail_on_warnings`: 문체·레이아웃 경고까지 공개 차단할지 선택.
 - `repair_layout`: 기본 false. true이면 세로 병합 없는 표 행의 높이만 최대 2회 증가시킨다. 모든 셀·표 높이를 함께 갱신하고 텍스트·그림 보존을 확인한다. 완전한 자동 조판기는 아니다.
+- `typeset`: 기본 true. `kind: markdown`(기술 보고서 레이아웃 제외)에 내용 기반 조판 패스를 적용한다. 글·글꼴·크기는 바꾸지 않고, 본문과 그림이 보존되지 않으면 적용하지 않는다. 결과는 리포트의 `typeset`에 남는다. 규칙은 [typesetting-principles.md](typesetting-principles.md)에 있다.
 
 ## 저장과 결과
 

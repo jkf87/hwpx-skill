@@ -135,6 +135,17 @@ def run_quality_gate(
             f"layout {w.get('type')}: {w.get('message')}" for w in advisory_layout
         )
 
+        # Generator-independent typesetting checks. "review" items may be
+        # intended, so they are recorded and never change the status.
+        typesetting = package["typesetting"]
+        report["checks"]["typesetting"] = typesetting
+        report["errors"].extend(
+            f"typesetting {f['type']}: {f['message']}" for f in typesetting["block"]
+        )
+        report["warnings"].extend(
+            f"typesetting {f['type']}: {f['message']}" for f in typesetting["fix"]
+        )
+
         with contextlib.redirect_stdout(io.StringIO()):
             verification = verify(
                 str(source_path) if source_path else None,

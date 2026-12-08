@@ -85,6 +85,8 @@ def extract_text(hwpx_path):
         for n in sorted(names):
             x = z.read(n).decode("utf-8", "replace")
             for t in re.findall(r"<hp:t>(.*?)</hp:t>", x, re.DOTALL):
+                # 묶음 빈칸·탭·줄 바꿈 같은 인라인 컨트롤은 빈칸으로 읽는다
+                t = re.sub(r"<hp:(?:nbSpace|fwSpace|tab|lineBreak)\b[^>]*/>", " ", t)
                 out.append(html.unescape(re.sub(r"<[^>]+>", "", t)))
         return "\n".join(out)
 
