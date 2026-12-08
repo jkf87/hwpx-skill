@@ -15,6 +15,12 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         python: ["3.9", "3.12"]
+        exclude:
+          - os: ubuntu-latest
+            python: "3.9"
+        include:
+          - os: ubuntu-22.04
+            python: "3.9"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -26,7 +32,13 @@ jobs:
       - name: Syntax check on the oldest supported Python
         run: python -m compileall -q scripts tests
       - name: Regression suite
+        id: regression
         run: python tests/run_regression.py --output regression.json
+      - name: Print failed test output
+        if: failure() && steps.regression.outcome == 'failure' && hashFiles('regression.json') != ''
+        run: |
+          jq -r '.tests[] | select(.exit_code != 0) |
+            "=== \(.test) (exit: \(.exit_code // "timeout")) ===\nstdout:\n\(.stdout // "")\nstderr:\n\(.stderr // "")"' regression.json
       - name: Keep failure evidence
         if: failure()
         uses: actions/upload-artifact@v4
