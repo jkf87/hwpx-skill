@@ -52,6 +52,8 @@ python scripts/one_shot.py /absolute/path/spec.json --report /absolute/path/qual
 - v2 `facts`에는 요청에서 확인한 필수 사실을 기록한다. 원고와 산출물 양쪽에서 검사한다. 모델이 명세에서부터 누락한 사실은 이 검사만으로 알아낼 수 없다.
 - ZIP·XML·스타일/글꼴/이미지 참조와 실제 표 셀을 검사한다. 폭·글자 크기 기반 높이 추정은 시각 검토의 대체가 아니다.
 - `quality.repair_layout: true`는 병합되지 않은 표 행의 높이만 최대 2회 보정한다. 문구·글자 크기·관계를 바꾸지 않고, 보정 후 내용과 구조를 다시 검사한다. 기본값은 false다.
+- `kind: markdown`은 내용 기반 조판 패스를 기본으로 거친다(`quality.typeset`, 기본 true). 줄글은 글자 단위, 개조식은 기호 폭만큼 내어쓰기, 표는 글에 맞춘 열 너비·정렬·행 높이, 수와 단위·날짜는 묶음 빈칸이다. 글·글꼴·크기는 바꾸지 않는다. 사용자가 정한 값이 먼저다.
+- 모든 결과에 조판 점검(`checks.typesetting`)이 돈다. `block`은 오류, `fix`는 경고, `review`(합계 불일치·항목 기호 건너뜀 등)는 기록만 한다. `review`는 읽고 판단한다.
 - 파일은 검사를 통과한 후보만 최종 위치로 원자적으로 교체한다. HWPX와 리포트 두 파일이 동시에 원자적으로 저장되는 것은 아니다.
 - `draft: true` 결과에는 제목의 [초안] 표시와 리포트의 DRAFT 상태가 붙는다. 완성본으로 안내하지 않는다.
 - `metadata_date`는 패키지 날짜이며 본문의 행사일·보고일과 별개다. 생략 시 고정 메타데이터 날짜를 사용하고 그 사실을 기록한다.
@@ -97,6 +99,8 @@ python scripts/fill_hwpx.py check output.hwpx --strict
 python scripts/finalize_hwpx.py output.hwpx --hancom
 ```
 
+한컴이 없는 환경(macOS·Linux)에서는 `--engine rhwp`(기본 `auto`가 고른다)로 쪽 SVG·PNG와 쪽 지표를 얻는다. `render.json`의 `page_review.findings`(`page_underfull`, `page_tight`, `tail_line`, `last_page_nearly_empty`)를 읽고 걸린 곳만 고친 뒤 다시 잰다. rhwp는 근사 렌더러다. 최종 확인은 한컴에서 한다.
+
 ## 작업별 참고
 
 | 요청 | 경로 |
@@ -105,6 +109,7 @@ python scripts/finalize_hwpx.py output.hwpx --hancom
 | 요약보고 | [yoyak-bogo-style.md](references/yoyak-bogo-style.md) |
 | 계획·검토보고 | [geomto-bogo-style.md](references/geomto-bogo-style.md) |
 | 범용 보고서 | [report-style.md](references/report-style.md) |
+| 조판 원리·조판 패스·조판 점검·쪽 지표 | `typeset.py`, [typesetting-principles.md](references/typesetting-principles.md) |
 | HTML 활동지 | `html2hwpx.py`, [html-to-hwpx.md](references/html-to-hwpx.md) |
 | 복잡한 양식·표·각주·수식·직인·원본 편집 | [advanced-workflows.md](references/advanced-workflows.md)의 해당 워크플로우 |
 | 레퍼런스 재현 | `doc_spec.py`, 고급 참고서 워크플로우 R |
