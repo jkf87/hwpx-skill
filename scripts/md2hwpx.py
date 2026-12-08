@@ -559,6 +559,8 @@ def main():
                         help="네임스페이스 후처리 건너뛰기")
     parser.add_argument("--theme",
                         help="문서 테마(기본/남색/진녹/진회색) — 생성 후 제목색·표머리색 적용")
+    parser.add_argument("--no-typeset", action="store_true",
+                        help="내용 기반 조판 패스(scripts/typeset.py)를 건너뜀")
     args = parser.parse_args()
 
     if not args.input.is_file():
@@ -630,6 +632,16 @@ def main():
                   f"표머리 {r['header_cells_colored']}칸")
         except Exception as e:  # noqa: BLE001
             print(f"WARNING: 테마 적용 실패: {e}", file=sys.stderr)
+
+    # 5.7 조판 패스 (열 너비·정렬·줄 나눔·내어쓰기·묶음 빈칸)
+    if not args.no_typeset:
+        try:
+            from typeset import apply_typesetting
+            t = apply_typesetting(args.output)
+            print(f"조판 패스: 표 {t['tables']}개, 개조식 {t['lists']}개, "
+                  f"묶음 빈칸 {t['glued']}곳")
+        except Exception as e:  # noqa: BLE001
+            print(f"WARNING: 조판 패스 실패(원본 유지): {e}", file=sys.stderr)
 
     # 6. 검증
     validate_script = SCRIPT_DIR / "validate.py"
