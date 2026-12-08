@@ -1,13 +1,30 @@
-"""Hancom PDF + page PNG evidence. Rendering never implies visual approval."""
+"""Page evidence: Hancom PDF + PNG, or rhwp SVG + PNG where Hancom is absent.
+
+Rendering never implies visual approval. The rhwp engine is an approximation:
+its page facts are advisory and Hancom remains the final check.
+"""
 
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 from hancom_worker import run_hancom
+
+CHROME_CANDIDATES = (
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    "google-chrome",
+    "google-chrome-stable",
+    "chromium",
+    "chromium-browser",
+    "chrome",
+    "msedge",
+)
 
 
 def page_count_check(expected, actual=None):
@@ -21,19 +38,152 @@ def page_count_check(expected, actual=None):
     }
 
 
-def render_document(source: Path, output: Path, expected_pages=None) -> dict:
+def _find_chrome():
+    override = os.environ.get("HWPX_CHROME")
+    for candidate in ([override] if override else []) + list(CHROME_CANDIDATES):
+        if os.path.isabs(candidate):
+            if Path(candidate).is_file():
+                return candidate
+        else:
+            found = shutil.which(candidate)
+            if found:
+                return found
+    return None
+
+
+def _rasterize(pdf: Path, output: Path) -> list[str]:
+    """PDF pages to PNG with Poppler, else PyMuPDF. Empty list when neither."""
+    poppler = shutil.which("pdftoppm")
+    if poppler:
+        subprocess.run(
+            [poppler, "-scale-to", "1600", "-png", str(pdf), str(output / "page")],
+            check=True,
+            capture_output=True,
+            timeout=120,
+        )
+    else:
+        try:
+            import fitz  # PyMuPDF
+        except ImportError:
+            return []
+        with fitz.open(pdf) as document:
+            for number, page in enumerate(document, 1):
+                zoom = 1600 / max(page.rect.height, 1)
+                page.get_pixmap(matrix=fitz.Matrix(zoom, zoom)).save(
+                    output / f"page-{number:03d}.png"
+                )
+    return [str(p) for p in sorted(output.glob("page-*.png"))]
+
+
+def _render_rhwp(source: Path, output: Path) -> dict:
+    """rhwp SVG per page, page facts, and PNG when a Chromium browser exists."""
+    from page_review import review_pages
+
+    node = shutil.which("node")
+    if not node:
+        return {
+            "ok": False,
+            "status": "not_run",
+            "engine": "rhwp",
+            "message": "node unavailable",
+        }
+    output.mkdir(parents=True, exist_ok=True)
+    script = Path(__file__).resolve().with_name("rhwp_render.mjs")
+    run = subprocess.run(
+        [node, str(script), str(source), str(output)],
+        capture_output=True,
+        encoding="utf-8",
+        timeout=120,
+    )
+    try:
+        report = json.loads(run.stdout)
+    except ValueError:
+        report = {"ok": False, "message": (run.stderr or run.stdout)[-400:]}
+    report.update(engine="rhwp", fidelity="approximate; Hancom is the final check")
+    if not report.get("ok"):
+        report["status"] = "failed"
+        return report
+    svgs = [output / name for name in report["svgs"]]
+    report["page_svgs"] = [str(p) for p in svgs]
+    report["page_review"] = review_pages(source, svgs)
+    report["page_images"] = []
+    chrome = _find_chrome()
+    if chrome:
+        pdf = output / "document.pdf"
+        profile = output / ".chrome-profile"
+        try:
+            subprocess.run(
+                [
+                    chrome,
+                    "--headless=new",
+                    "--disable-gpu",
+                    "--no-first-run",
+                    "--allow-file-access-from-files",
+                    f"--user-data-dir={profile}",
+                    "--no-pdf-header-footer",
+                    f"--print-to-pdf={pdf}",
+                    (output / report["html"]).as_uri(),
+                ],
+                capture_output=True,
+                timeout=120,
+            )
+        finally:
+            shutil.rmtree(profile, ignore_errors=True)
+        if pdf.is_file():
+            report["page_images"] = _rasterize(pdf, output)
+            report["pdf_sha256"] = hashlib.sha256(pdf.read_bytes()).hexdigest()
+    report["ok"] = bool(report["page_images"])
+    report["status"] = "passed" if report["ok"] else "partial"
+    if not report["ok"]:
+        report["message"] = (
+            "page SVGs and page_review written; PNG needs a Chromium browser "
+            "(set HWPX_CHROME) and pdftoppm or PyMuPDF"
+        )
+    return report
+
+
+def render_document(
+    source: Path, output: Path, expected_pages=None, engine: str = "hancom"
+) -> dict:
     source = source.resolve()
     output = output.resolve()
     if expected_pages is not None and (
         type(expected_pages) is not int or expected_pages < 1
     ):
         raise ValueError("expected-pages must be a positive integer")
+    if engine not in {"auto", "hancom", "rhwp"}:
+        raise ValueError("engine must be auto, hancom or rhwp")
     if not source.is_file() or source.suffix.lower() != ".hwpx":
         raise ValueError("source must be an existing HWPX file")
     if output.exists() and any(output.iterdir()):
         raise ValueError(
             "render output directory must be new or empty; preserve earlier evidence"
         )
+    if engine == "auto":
+        engine = "hancom" if os.name == "nt" else "rhwp"
+    if engine == "rhwp":
+        report = _render_rhwp(source, output)
+        report.update(
+            source=str(source),
+            source_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+            visual_review={"status": "not_run", "ok": None},
+        )
+        report["render_ok"] = report["ok"]
+        if expected_pages is not None:
+            actual = report.get("pages")
+            report["page_count_check"] = page_count_check(expected_pages, actual)
+            if actual is not None and actual != expected_pages:
+                report.update(
+                    ok=False,
+                    status="failed",
+                    message=f"Expected {expected_pages} pages, rendered {actual} "
+                    "(rhwp; confirm in Hancom).",
+                )
+        if output.is_dir():
+            (output / "render.json").write_text(
+                json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        return report
     poppler = shutil.which("pdftoppm")
     if not poppler:
         return {
@@ -88,9 +238,17 @@ if __name__ == "__main__":
     parser.add_argument(
         "--expected-pages", type=int, help="explicit user-requested page count"
     )
+    parser.add_argument(
+        "--engine",
+        choices=("auto", "hancom", "rhwp"),
+        default="auto",
+        help="auto: Hancom on Windows, vendored rhwp elsewhere (approximate)",
+    )
     args = parser.parse_args()
     try:
-        result = render_document(args.source, args.output_dir, args.expected_pages)
+        result = render_document(
+            args.source, args.output_dir, args.expected_pages, engine=args.engine
+        )
     except Exception as exc:
         result = {
             "ok": False,
