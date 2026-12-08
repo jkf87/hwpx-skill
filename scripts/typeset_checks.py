@@ -39,7 +39,13 @@ MAX_FONT_FAMILIES = 4
 MAX_HUES = 5
 
 _TOTAL_LABEL = re.compile(r"^(합\s?계|총\s?계|총합|계|합)$")
-_NUMBER = re.compile(r"^[-−△▲]?\s?(\d[\d,]*(?:\.\d+)?)\s?(?:%|원|천\s?원|명|건|개|회|시간|점)?$")
+# ▲ marks an increase. Decrease or a negative amount: - − △ ▽ ▼
+_NEGATIVE = "-−△▽▼"
+_NUMBER = re.compile(
+    r"^[-−△▽▼▲+]?\s?(\d[\d,]*(?:\.\d+)?)\s?(?:%|원|천\s?원|명|건|개|회|시간|점)?$"
+)
+# Columns whose rows are not added up: rates, averages, scores, unit prices.
+_NOT_ADDITIVE = re.compile(r"%|률|율|비율|비중|평균|점수|지수|단가|증감")
 _HEADCOUNT = re.compile(r"(\d[\d,]*)\s?명\s?\(\s?(\d+(?:\.\d+)?)\s?%\s?\)")
 _KOREAN_ORDER = "가나다라마바사아자차카타파하"
 _MARKERS = (
@@ -91,7 +97,7 @@ def _number(text: str):
     if not match:
         return None
     value = float(match.group(1).replace(",", ""))
-    return -value if text.strip()[0] in "-−△▲" else value
+    return -value if text.strip()[0] in _NEGATIVE else value
 
 
 def image_size(data: bytes):
@@ -137,6 +143,11 @@ class _Styles:
     def text_color(self, char_id):
         item = self.char.get(char_id)
         return _rgb(item.get("textColor")) if item is not None else None
+
+    def shade(self, char_id):
+        """Background drawn behind the glyphs themselves (a badge or highlight)."""
+        item = self.char.get(char_id)
+        return _rgb(item.get("shadeColor")) if item is not None else None
 
     def height(self, char_id) -> int:
         item = self.char.get(char_id)
@@ -205,23 +216,30 @@ def _check_table(table, number, section, styles, sizes, out) -> None:
                     message="a table row starts no cell; merge the row away or add a cell",
                 )
             )
-    # column seams that almost meet
-    seams: dict[int, set] = {}
-    for found in _column_edges(table):
-        for column, x in found.items():
-            seams.setdefault(column, set()).add(x)
-    positions = sorted({x for values in seams.values() for x in values})
-    for left, right in zip(positions, positions[1:]):
-        if SEAM_MIN_MM * MM <= right - left <= SEAM_MAX_MM * MM:
-            out["fix"].append(
-                dict(
-                    where,
-                    type="column_seam_misaligned",
-                    message=f"two column lines sit {(right - left) / MM:.1f}mm apart; "
-                    "align the cell widths so the vertical rule is straight",
-                )
+    # A vertical rule is broken when two rows each have a line the other row
+    # does not have, and the two lines sit almost on top of each other. A
+    # narrow column that every row shares is not a broken rule.
+    row_lines = [set(found.values()) for found in _column_edges(table)]
+    gap = next(
+        (
+            abs(a - b)
+            for i, first in enumerate(row_lines)
+            for second in row_lines[i + 1 :]
+            for a in first - second
+            for b in second - first
+            if SEAM_MIN_MM * MM <= abs(a - b) <= SEAM_MAX_MM * MM
+        ),
+        None,
+    )
+    if gap is not None:
+        out["fix"].append(
+            dict(
+                where,
+                type="column_seam_misaligned",
+                message=f"two rows draw a column line {gap / MM:.1f}mm apart; "
+                "align the cell widths so the vertical rule is straight",
             )
-            break
+        )
     fills = set()
     for tc in table.findall(HP + "tr/" + HP + "tc"):
         size, margin, address = (
@@ -296,12 +314,17 @@ def _check_table(table, number, section, styles, sizes, out) -> None:
                     return
 
 
-def _check_runs(paragraphs, background, where, styles, out) -> None:
+def _check_runs(paragraphs, surface, where, styles, out) -> None:
     for paragraph in paragraphs:
         for run in paragraph.findall(HP + "run"):
-            if not "".join(t.text or "" for t in run.findall(HP + "t")).strip():
+            drawn = "".join(
+                (t.text or "") + "".join(child.tail or "" for child in t)
+                for t in run.findall(HP + "t")
+            )
+            if not drawn.strip():
                 continue
             char_id = run.get("charPrIDRef")
+            background = styles.shade(char_id) or surface
             out["families"].add(styles.family(char_id))
             color = styles.text_color(char_id) or (0, 0, 0)
             out["colors"].update((color, background))
@@ -354,6 +377,10 @@ def _check_sums(table, where, out) -> None:
         parts = [_number(rows[i][column]) for i in range(1, total_index)]
         if total is None or any(p is None for p in parts):
             continue
+        cells = [rows[i][column] for i in range(1, total_index + 1)]
+        rate = _NOT_ADDITIVE.search(rows[0][column]) or any("%" in c for c in cells)
+        if rate and abs(total - 100) > 0.6:
+            continue  # a rate, an average or a score: the last row is not a sum
         if abs(sum(parts) - total) > 0.51:
             out["review"].append(
                 dict(
@@ -391,12 +418,15 @@ def _check_headcounts(text: str, where, out) -> None:
 
 def _check_marker_order(paragraphs, section, out) -> None:
     last: dict[str, int] = {}
+    depth = None  # level of the previous item marker; None before the first one
+    kinds = [kind for kind, _pattern in _MARKERS]
     for paragraph in paragraphs:
         text = _own_text(paragraph).strip()
         if re.match(r"붙\s*임", text):
             last = {"1.": 1} if re.search(r"\b1\.\s", text) else {}
+            depth = None
             continue  # an attachment list starts its own numbering
-        for kind, pattern in _MARKERS:
+        for level, (kind, pattern) in enumerate(_MARKERS):
             match = pattern.match(text)
             if not match:
                 continue
@@ -417,7 +447,18 @@ def _check_marker_order(paragraphs, section, out) -> None:
                         f"{ordinal} in the '{kind}' series: {text[:24]}",
                     )
                 )
+            if depth is not None and level > depth + 1 and ("skip", depth, level) not in out["seen"]:
+                out["seen"].add(("skip", depth, level))
+                out["review"].append(
+                    dict(
+                        section=section,
+                        type="marker_level_skip",
+                        message=f"item marker goes from '{kinds[depth]}' straight to "
+                        f"'{kind}' and skips '{kinds[depth + 1]}': {text[:24]}",
+                    )
+                )
             last[kind] = ordinal
+            depth = level
             break
 
 

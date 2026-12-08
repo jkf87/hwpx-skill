@@ -147,5 +147,98 @@ with tempfile.TemporaryDirectory() as td:
     gate = run_quality_gate(broken, hancom="off")
     check("게이트 FAIL", gate["status"] == "FAIL" and not gate["ok"])
 
+print("[6] 오탐·미탐 회귀 (검증자 지적 FIX_1)")
+from lxml import etree  # noqa: E402
+
+NSMAP = 'xmlns:hp="%s" xmlns:hh="%s" xmlns:hc="%s"' % (
+    typeset_checks.NS["hp"], typeset_checks.NS["hh"], typeset_checks.NS["hc"])
+
+
+def new_out():
+    return {"block": [], "fix": [], "review": [], "families": set(), "colors": set(), "seen": set()}
+
+
+def mini_table(rows):
+    """rows: list of rows, each a list of (width, text)."""
+    xml = f'<hp:tbl {NSMAP} rowCnt="{len(rows)}">'
+    for r, row in enumerate(rows):
+        xml += "<hp:tr>"
+        for c, (width, text) in enumerate(row):
+            xml += (f'<hp:tc borderFillIDRef="1" hasMargin="0"><hp:subList><hp:p paraPrIDRef="0">'
+                    f'<hp:run charPrIDRef="0"><hp:t>{text}</hp:t></hp:run></hp:p></hp:subList>'
+                    f'<hp:cellAddr colAddr="{c}" rowAddr="{r}"/><hp:cellSpan colSpan="1" rowSpan="1"/>'
+                    f'<hp:cellSz width="{width}" height="1000"/></hp:tc>')
+        xml += "</hp:tr>"
+    return etree.fromstring(xml + "</hp:tbl>")
+
+
+def mini_styles(char_attrs='height="1000" textColor="#000000" shadeColor="none"'):
+    return typeset_checks._Styles(etree.fromstring(
+        f'<hh:head {NSMAP}><hh:charPr id="0" {char_attrs}/></hh:head>'))
+
+
+def table_types(rows, level="fix"):
+    out = new_out()
+    typeset_checks._check_table(mini_table(rows), 1, "s", mini_styles(), {}, out)
+    return [f["type"] for f in out[level]]
+
+
+MM3 = round(3 * typeset_checks.MM)
+aligned = [[(20000, "가"), (MM3, "v"), (15000, "나")]] * 3
+check("정렬된 3mm 열은 세로선 어긋남이 아님", "column_seam_misaligned" not in table_types(aligned))
+kinked_rows = [[(20000, "가"), (15000, "나")], [(20000 + round(2 * typeset_checks.MM), "가"), (15000, "나")]]
+check("행끼리 2mm 어긋난 세로선은 잡음", "column_seam_misaligned" in table_types(kinked_rows))
+
+
+def run_types(paragraph_xml, styles, level):
+    out = new_out()
+    paragraph = etree.fromstring(f"<hp:p {NSMAP}>{paragraph_xml}</hp:p>")
+    typeset_checks._check_runs([paragraph], (255, 255, 255), {}, styles, out)
+    return [f["type"] for f in out[level]]
+
+
+badge = mini_styles('height="1000" textColor="#FFFFFF" shadeColor="#17396B"')
+plain = '<hp:run charPrIDRef="0"><hp:t>배지</hp:t></hp:run>'
+check("어두운 글자 바탕 위 흰 글자는 낮은 대비가 아님", "low_contrast" not in run_types(plain, badge, "fix"))
+white = mini_styles('height="1000" textColor="#FFFFFF" shadeColor="none"')
+check("바탕 없는 흰 글자는 낮은 대비", "low_contrast" in run_types(plain, white, "fix"))
+small = mini_styles('height="600" textColor="#000000" shadeColor="none"')
+after_control = '<hp:run charPrIDRef="0"><hp:t><hp:nbSpace/>글</hp:t></hp:run>'
+check("인라인 컨트롤 뒤 글만 있는 run도 점검", "small_text" in run_types(after_control, small, "review"))
+
+check("▲는 증가(양수)", typeset_checks._number("▲10") == 10)
+check("▼·▽·△는 음수", [typeset_checks._number(x) for x in ("▼10", "▽10", "△1,200", "-3")] == [-10, -10, -1200, -3])
+
+
+def sum_types(rows):
+    out = new_out()
+    typeset_checks._check_sums(mini_table([[(10000, c) for c in row] for row in rows]), {}, out)
+    return [f["type"] for f in out["review"]]
+
+
+check("비율 열(합계가 100이 아님)은 합산하지 않음",
+      sum_types([["사업", "집행률(%)"], ["가", "80%"], ["나", "90%"], ["합계", "85%"]]) == [])
+check("평균·점수 열은 합산하지 않음",
+      sum_types([["과정", "평균 점수"], ["가", "4.5"], ["나", "4.7"], ["계", "4.6"]]) == [])
+check("구성비 열(합계 100)은 합산함",
+      sum_types([["구분", "구성비"], ["가", "60%"], ["나", "30%"], ["합계", "100%"]]) == ["table_sum_mismatch"])
+check("맞는 구성비는 통과",
+      sum_types([["구분", "구성비"], ["가", "60%"], ["나", "40%"], ["합계", "100%"]]) == [])
+check("금액 열은 그대로 합산",
+      sum_types([["비목", "금액"], ["가", "12,000"], ["나", "6,000"], ["합계", "19,000"]]) == ["table_sum_mismatch"])
+
+
+def marker_types(lines):
+    out = new_out()
+    paragraphs = [etree.fromstring(f'<hp:p {NSMAP}><hp:run charPrIDRef="0"><hp:t>{t}</hp:t></hp:run></hp:p>')
+                  for t in lines]
+    typeset_checks._check_marker_order(paragraphs, "s", out)
+    return [f["type"] for f in out["review"]]
+
+
+check("계층 건너뜀(1. 다음 1))을 잡음", "marker_level_skip" in marker_types(["1. 첫째", "1) 하위"]))
+check("차례대로 내려가면 통과", marker_types(["1. 첫째", "가. 둘째", "1) 셋째", "2. 다시 위로", "가. 아래"]) == [])
+check("같은 층 번호 건너뜀은 그대로 잡음", "marker_order" in marker_types(["1. 첫째", "3. 셋째"]))
+
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)
