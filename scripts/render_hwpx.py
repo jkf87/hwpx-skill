@@ -110,7 +110,7 @@ def _rhwp_preview_copy(source: Path, target: Path) -> int:
 
 
 def _render_rhwp(source: Path, output: Path) -> dict:
-    """rhwp SVG per page, page facts, and PNG when a Chromium browser exists."""
+    """Extend the Node diagnostics with page review and available page images."""
     from page_review import review_pages
 
     node = shutil.which("node")
