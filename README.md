@@ -24,7 +24,7 @@ python scripts/one_shot.py spec.json --report quality.json
 지원 유형은 `official-letter`, `brief-report`, `plan-report`, `markdown`입니다.
 v1 원고/공문 입력과 v2 의미 블록·사실 계약·편집 가능한 표 도식을 지원합니다.
 계약은 `schemas/one-shot.schema.json`, 설명은 `references/one-shot.md`에 있습니다.
-실제 페이지는 `render_hwpx.py`로 한컴 PDF를 생성해 확인합니다(Poppler가 있으면 PNG도 생성). 모델 간 품질 일관성은 별도 실측이 필요합니다.
+Windows에서 `render_hwpx.py`는 한컴오피스로 PDF를 내보내고 쪽수를 기록합니다. Poppler의 `pdftoppm`이 있으면 쪽별 PNG도 만듭니다. macOS와 Linux에서는 기본 엔진이 rhwp이며, Node.js로 쪽별 SVG와 쪽 지표를 생성합니다. 모델 간 품질 일관성은 별도 실측이 필요합니다.
 
 ## 아스트라(Astra) 지원
 
@@ -68,12 +68,14 @@ python3 scripts/map_preflight.py residue out.hwpx --against base.hwpx
 
 ## 설치
 
-```bash
-# 기본 의존성
-pip install python-hwpx lxml --break-system-packages
+원샷 문서 생성과 계약 검사는 Python 3.9 이상을 지원합니다. 텍스트 추출(`scripts/text_extract.py`) 등 `python-hwpx`를 사용하는 도구는 Python 3.10 이상이 필요합니다. 사용할 Python 버전의 가상환경에서 설치합니다.
 
-# 원샷 v1/v2 생성·계약 검사 + 읽기·텍스트 추출 (Windows 한컴 연결 포함)
-pip install -r requirements-one-shot.txt
+```bash
+# 기본 도구 (Python 3.9에서는 lxml만 설치)
+python -m pip install lxml 'python-hwpx>=6.10; python_version >= "3.10"'
+
+# 원샷 v1/v2 생성·계약 검사 (3.10 이상에서 텍스트 추출 포함)
+python -m pip install -r requirements-one-shot.txt
 
 # HWP→HWPX 변환 (워크플로우 H)
 # Windows 우선 경로: 한컴오피스 한글 + HwpAutomation 파일 경로 보안 모듈

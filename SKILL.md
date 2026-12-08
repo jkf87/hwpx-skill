@@ -22,6 +22,8 @@ description: "한글 HWP/HWPX 파일의 변환·읽기·편집과 편집 가능�
 
 아래 명령은 **이 SKILL.md가 있는 디렉터리**를 기준으로 한다. 다른 작업 디렉터리에서는 스크립트 경로를 해당 스킬의 절대 경로로 바꾼다. 특정 환경변수가 자동 설정된다고 가정하지 않는다.
 
+원샷 생성·검사는 Python 3.9 이상을 지원한다. `python -m pip install -r requirements-one-shot.txt`로 의존성을 설치한다. `text_extract.py`로 텍스트를 추출하려면 Python 3.10 이상을 사용한다.
+
 ```text
 python scripts/one_shot.py --example official-letter
 python scripts/one_shot.py --example diagram
@@ -66,7 +68,9 @@ python scripts/one_shot.py /absolute/path/spec.json --report /absolute/path/qual
 python scripts/render_hwpx.py /absolute/path/output.hwpx --output-dir /absolute/path/new-empty-review-folder --expected-pages 1
 ```
 
-독립 한컴 인스턴스에서 열고 PDF로 내보낸 뒤 Poppler(`pdftoppm`)로 PNG를 만든다. Poppler가 없으면 PDF와 쪽수만 만들고 `page_images_status: not_run`으로 표시하므로 PDF를 직접 확인한다. 모든 페이지의 제목 계층, 잘림·겹침, 연결 라벨, 표 분할, 불필요한 빈 페이지를 `view_file`로 직접 시각 검토(Visual QA)한다. 긴 라벨은 내용을 삭제하기보다 배치·방향·칸 크기를 조정하고 다시 검증한다.
+Windows에서 기본 엔진은 `hancom`이다. 독립 한컴 인스턴스로 PDF를 내보내고 쪽수를 기록한다. Poppler의 `pdftoppm`이 있으면 쪽별 PNG도 만든다. 없으면 `page_images_status`가 `not_run`이므로 PDF를 직접 확인한다.
+
+모든 페이지의 제목 계층, 잘림·겹침, 연결 라벨, 표 분할, 불필요한 빈 페이지를 `view_file`로 직접 시각 검토(Visual QA)한다. 긴 라벨은 내용을 삭제하기보다 배치·방향·칸 크기를 조정하고 다시 검증한다.
 
 - **페이지 밀림/폭발 방지**: 양식 원본의 빈 셀에 설정된 큰 `cellSz/@height`(예: 20000~30000 HWPUNIT)는 글자가 들어가면 페이지가 밀리는 주원인이다. 본문이 채워지는 셀의 높이는 1000 이하로 리셋하여 내용량에 맞게 자동 확장(auto-grow)되도록 조정한다.
 - **불필요한 빈 문단 삭제**: 표 내부나 섹션의 잔여 빈 문단(`<hp:p>`)을 정리하고 줄간격(`lineSpacing`)을 130% 수준으로 조판한다.
@@ -96,10 +100,11 @@ python scripts/fix_namespaces.py output.hwpx
 python scripts/finalize_hwpx.py output.hwpx --strip-linesegarray --layout
 python scripts/validate.py output.hwpx --layout
 python scripts/fill_hwpx.py check output.hwpx --strict
+# Windows에서 한컴 열림 확인
 python scripts/finalize_hwpx.py output.hwpx --hancom
 ```
 
-한컴이 없는 환경(macOS·Linux)에서는 `--engine rhwp`(기본 `auto`가 고른다)로 쪽 SVG·PNG와 쪽 지표를 얻는다. `render.json`의 `page_review.findings`(`page_underfull`, `page_tight`, `tail_line`, `last_page_nearly_empty`)를 읽고 걸린 곳만 고친 뒤 다시 잰다. rhwp는 근사 렌더러다. 최종 확인은 한컴에서 한다.
+macOS·Linux에서 `render_hwpx.py`의 기본 엔진은 `rhwp`다. Node.js로 쪽별 SVG와 쪽 지표를 얻는다. PNG는 Chromium 계열 브라우저와 `pdftoppm` 또는 PyMuPDF가 있을 때 생성한다. `render.json`의 `page_review.findings`(`page_underfull`, `page_tight`, `tail_line`, `last_page_nearly_empty`)를 읽고 걸린 곳만 고친 뒤 다시 잰다. rhwp는 근사 렌더러다. 최종 확인은 한컴에서 한다.
 
 ## 작업별 참고
 

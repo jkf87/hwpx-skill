@@ -13,11 +13,10 @@ import argparse
 import sys
 from pathlib import Path
 
-from hwpx import TextExtractor
-
 
 def extract_plain(hwpx_path: str, *, include_tables: bool = False) -> str:
     """Extract plain text from HWPX file."""
+    from hwpx import TextExtractor
 
     object_behavior = "nested" if include_tables else "skip"
     with TextExtractor(hwpx_path) as ext:
@@ -30,6 +29,7 @@ def extract_plain(hwpx_path: str, *, include_tables: bool = False) -> str:
 
 def extract_markdown(hwpx_path: str) -> str:
     """Extract text as Markdown with section separators."""
+    from hwpx import TextExtractor
 
     lines: list[str] = []
 
@@ -91,4 +91,13 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except ModuleNotFoundError as exc:
+        if exc.name != "hwpx":
+            raise
+        sys.exit(
+            "텍스트 추출에는 Python 3.10 이상과 python-hwpx가 필요합니다. "
+            "Python 3.10 이상 환경에서 스킬 루트의 "
+            "`python -m pip install -r requirements-one-shot.txt`를 실행하세요."
+        )
