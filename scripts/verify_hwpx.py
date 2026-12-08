@@ -96,7 +96,9 @@ def _extract_texts(hwpx_path):
             if name.startswith("Contents/") and name.endswith(".xml"):
                 data = zf.read(name).decode("utf-8")
                 for m in re.finditer(r"<hp:t>(.*?)</hp:t>", data, re.DOTALL):
-                    clean = re.sub(r"<[^>]+>", "", m.group(1)).strip()
+                    # 묶음 빈칸·탭·줄 바꿈 같은 인라인 컨트롤은 빈칸으로 읽는다
+                    spaced = re.sub(r"<hp:(?:nbSpace|fwSpace|tab|lineBreak)\b[^>]*/>", " ", m.group(1))
+                    clean = re.sub(r"<[^>]+>", "", spaced).strip()
                     if clean:
                         texts.append(clean)
     return texts

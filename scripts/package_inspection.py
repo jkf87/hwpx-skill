@@ -19,6 +19,15 @@ def compact(value):
     return re.sub(r"\s+", "", value)
 
 
+def inline_text(t) -> str:
+    """Text of one hp:t. Inline controls (non-breaking space, tab, line break)
+    count as a space so the words on both sides stay separate."""
+    out = t.text or ""
+    for child in t:
+        out += " " + (child.tail or "")
+    return out
+
+
 def estimated_lines(advances, available):
     """Greedy glyph wrapping; one wide glyph cannot wrap onto two lines."""
     lines, used = 1, 0
@@ -91,7 +100,7 @@ def inspect_package(path: Path) -> dict:
             for p in root.findall(".//hp:p", NS):
                 # Exclude nested paragraphs from their containing table paragraph.
                 pieces = [
-                    t.text or ""
+                    inline_text(t)
                     for t in p.findall(".//hp:t", NS)
                     if next(t.iterancestors("{" + NS["hp"] + "}p"), None) is p
                 ]
@@ -205,8 +214,18 @@ def inspect_package(path: Path) -> dict:
                                 message="Estimated text height exceeds cell; confirm auto-growth and page flow in Hancom.",
                             )
                         )
+        from typeset_checks import inspect_typesetting
+
+        def read(href):
+            for candidate in (href, "Contents/" + href):
+                if href and candidate in names:
+                    return archive.read(candidate)
+            return None
+
+        typesetting = inspect_typesetting(header, sections, items, read)
         return dict(
             errors=list(dict.fromkeys(errors)),
+            typesetting=typesetting,
             paragraphs=paragraphs,
             image_hashes=image_hashes,
             layout=dict(
