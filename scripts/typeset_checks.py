@@ -16,6 +16,7 @@ check_official.py. See THIRD_PARTY_NOTICES.md.
 from __future__ import annotations
 
 import colorsys
+import io
 import re
 import struct
 
@@ -124,6 +125,49 @@ def image_size(data: bytes):
                 continue
             position += 2 + struct.unpack(">H", data[position + 2 : position + 4])[0]
     return None
+
+
+def has_gps(data: bytes) -> bool:
+    """True when a JPEG carries an EXIF GPS block with at least one entry."""
+    position = 2 if data[:2] == b"\xff\xd8" else len(data)
+    while position + 4 <= len(data) and data[position] == 0xFF:
+        marker = data[position + 1]
+        length = int.from_bytes(data[position + 2 : position + 4], "big")
+        if marker == 0xE1 and data[position + 4 : position + 10] == b"Exif\0\0":
+            tiff = data[position + 10 : position + 2 + length]
+            order = {b"II": "little", b"MM": "big"}.get(tiff[:2])
+            if order is None:
+                return False
+
+            def number(at: int, size: int) -> int:
+                return int.from_bytes(tiff[at : at + size], order)
+
+            first = number(4, 4)
+            for index in range(number(first, 2)):
+                entry = first + 2 + 12 * index
+                if number(entry, 2) == 0x8825:  # pointer to the GPS block
+                    block = number(entry + 8, 4)
+                    return 0 < block < len(tiff) and number(block, 2) > 0
+            return False
+        if marker == 0xDA:  # image data starts; no metadata after this
+            break
+        position += 2 + length
+    return False
+
+
+def translucent(data: bytes):
+    """True when a PNG has partly transparent pixels, False when it has none,
+    None when the pixels cannot be read here (Pillow is not installed)."""
+    if data[:8] != b"\x89PNG\r\n\x1a\n" or len(data) < 26:
+        return False
+    if data[25] not in (4, 6) and b"tRNS" not in data[: max(data.find(b"IDAT"), 0)]:
+        return False  # no alpha channel and no transparency table
+    try:
+        from PIL import Image
+    except ImportError:
+        return None
+    histogram = Image.open(io.BytesIO(data)).convert("RGBA").getchannel("A").histogram()
+    return any(histogram[1:255])
 
 
 class _Styles:
@@ -527,6 +571,35 @@ def inspect_typesetting(header, sections, items: dict, read) -> dict:
                         "proportion",
                     )
                 )
+    # A picture used as a cell background: Hancom can draw partly transparent
+    # pixels as a dark edge (measured by hangeul-gosu; not confirmed here).
+    for fill in header.iter(HH + "borderFill"):
+        image = fill.find(".//" + HC + "imgBrush/" + HC + "img")
+        data = read(items.get(image.get("binaryItemIDRef"), "")) if image is not None else None
+        state = translucent(data) if data else False
+        if state is not False:
+            out["fix" if state else "review"].append(
+                dict(
+                    type="cell_image_translucent" if state else "cell_image_alpha_unchecked",
+                    border_fill=fill.get("id"),
+                    message="a cell background image has partly transparent pixels; "
+                    "flatten it on the cell colour"
+                    if state
+                    else "a cell background image has an alpha channel; its pixels "
+                    "were not read (Pillow is not installed)",
+                )
+            )
+    # A photo that still says where it was taken.
+    for item, href in sorted(items.items()):
+        if href.lower().endswith((".jpg", ".jpeg")) and has_gps(read(href) or b""):
+            out["review"].append(
+                dict(
+                    type="photo_has_gps",
+                    item=item,
+                    message=f"photo {href} carries the place it was taken (EXIF GPS); "
+                    "remove it before the file leaves the organisation",
+                )
+            )
     families = sorted(f for f in out["families"] if f)
     if len(families) > MAX_FONT_FAMILIES:
         out["review"].append(

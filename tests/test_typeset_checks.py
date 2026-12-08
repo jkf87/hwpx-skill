@@ -240,5 +240,47 @@ check("계층 건너뜀(1. 다음 1))을 잡음", "marker_level_skip" in marker_
 check("차례대로 내려가면 통과", marker_types(["1. 첫째", "가. 둘째", "1) 셋째", "2. 다시 위로", "가. 아래"]) == [])
 check("같은 층 번호 건너뜀은 그대로 잡음", "marker_order" in marker_types(["1. 첫째", "3. 셋째"]))
 
+import struct  # noqa: E402
+
+
+def jpeg_with_exif(gps_entries):
+    """Smallest JPEG head with an EXIF block: IFD0 points at a GPS block."""
+    gps = struct.pack("<H", gps_entries) + b"\x01\x00\x02\x00\x02\x00\x00\x00N\x00\x00\x00" * gps_entries + b"\0" * 4
+    ifd0 = struct.pack("<HHHII", 1, 0x8825, 4, 1, 26) + b"\0" * 4
+    tiff = b"II*\x00" + struct.pack("<I", 8) + ifd0 + gps
+    body = b"Exif\0\0" + tiff
+    return b"\xff\xd8\xff\xe1" + struct.pack(">H", len(body) + 2) + body + b"\xff\xda"
+
+
+check("GPS가 든 사진을 찾음", typeset_checks.has_gps(jpeg_with_exif(1)) is True)
+check("GPS 블록이 비면 통과", typeset_checks.has_gps(jpeg_with_exif(0)) is False)
+check("EXIF 없는 JPEG·다른 형식은 통과",
+      typeset_checks.has_gps(b"\xff\xd8\xff\xda") is False and typeset_checks.has_gps(b"\x89PNG") is False)
+
+try:
+    from PIL import Image
+    import io as _io
+
+    def png(mode, color):
+        buffer = _io.BytesIO()
+        Image.new(mode, (4, 4), color).save(buffer, "PNG")
+        return buffer.getvalue()
+
+    check("반투명 화소가 있는 PNG", typeset_checks.translucent(png("RGBA", (10, 20, 30, 128))) is True)
+    check("알파 채널이 있어도 불투명하면 통과", typeset_checks.translucent(png("RGBA", (10, 20, 30, 255))) is False)
+    check("완전 투명 화소만 있으면 통과", typeset_checks.translucent(png("RGBA", (0, 0, 0, 0))) is False)
+    check("알파 없는 PNG는 통과", typeset_checks.translucent(png("RGB", (10, 20, 30))) is False)
+    head = etree.fromstring(
+        f'<hh:head {NSMAP}><hh:borderFill id="7"><hc:fillBrush><hc:imgBrush mode="TOTAL">'
+        f'<hc:img binaryItemIDRef="bg"/></hc:imgBrush></hc:fillBrush></hh:borderFill></hh:head>')
+    files = {"BinData/bg.png": png("RGBA", (10, 20, 30, 128)), "BinData/photo.jpg": jpeg_with_exif(1),
+             "BinData/clean.jpg": jpeg_with_exif(0)}
+    found = typeset_checks.inspect_typesetting(
+        head, [], {"bg": "BinData/bg.png", "photo": "BinData/photo.jpg", "clean": "BinData/clean.jpg"}, files.get)
+    check("칸 바탕 그림의 반투명 화소는 고칠 것", [f["type"] for f in found["fix"]] == ["cell_image_translucent"])
+    check("GPS 사진은 살펴볼 것(한 장만)", [(f["type"], f["item"]) for f in found["review"]] == [("photo_has_gps", "photo")])
+except ImportError:
+    check("Pillow 없으면 알 수 없음(None)", typeset_checks.translucent(b"\x89PNG\r\n\x1a\n" + b"\0" * 17 + b"\x06" + b"\0" * 8) is None)
+
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)
