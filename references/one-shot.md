@@ -15,7 +15,7 @@ python scripts/one_shot.py --example process-summary
 python scripts/one_shot.py /absolute/path/spec.json --report /absolute/path/quality.json
 ```
 
-예시 출력 내용을 파일 작성 도구로 JSON에 저장한다. PowerShell 버전에 따라 리다이렉션 인코딩이 다르므로 UTF-8로 저장한다. 실행 의존성은 `requirements-one-shot.txt`에 있으며, 한컴 페이지 검토에는 한컴오피스와 Poppler도 필요하다.
+예시 출력 내용을 파일 작성 도구로 JSON에 저장한다. PowerShell 버전에 따라 리다이렉션 인코딩이 다르므로 UTF-8로 저장한다. 실행 의존성은 `requirements-one-shot.txt`에 있다. Windows의 한컴 엔진은 한컴오피스로 PDF를 내보내고 쪽수를 기록한다. 쪽별 PNG를 추가로 생성할 때 Poppler의 `pdftoppm`이 필요하다.
 
 ## v1 호환 입력
 
@@ -73,7 +73,7 @@ draft가 true이면 제목에 [초안]을 붙이고 리포트에 draft/unknowns/
 - 문체 경고와 필수 문구, 초안·미확정 사항
 - 한컴 열림, 페이지 렌더, 시각 검토 각각의 상태
 
-렌더·시각 검토를 하지 않았으면 not_run이다. 정적 PASS가 페이지 품질 PASS를 의미하지 않는다. 렌더는 `render_hwpx.py`로 수행하고 실제 PNG를 확인한다.
+렌더·시각 검토를 하지 않았으면 not_run이다. 정적 PASS가 페이지 품질 PASS를 의미하지 않는다. `render_hwpx.py`가 생성한 쪽별 PNG를 확인한다. Windows 한컴 엔진에서 `pdftoppm`이 없으면 `page_images_status`가 `not_run`이므로 PDF의 각 쪽을 직접 확인한다. macOS·Linux의 기본 rhwp 엔진은 쪽별 SVG로도 배치를 검토할 수 있다.
 
 v2 의미 블록의 디코딩된 글에 literal `\n`, `\r`, `\t`가 남으면 `checks.input_text.findings`에 JSON Pointer와 문맥을 경고한다. 의도된 코드·경로 설명일 수 있어 자동 치환하지 않는다. 파일 경로 자체는 대상에서 제외한다. `fail_on_warnings`를 요청한 경우 공개를 차단한다.
 
