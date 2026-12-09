@@ -6,6 +6,7 @@
   (2) PrvText 미생성 → fill_hwpx check --strict가 raw('빈 페이지')로 차단
   (3) `앞 **굵게** 뒤`의 run 경계 띄어쓰기가 사라져 `앞굵게뒤`로 붙음
   (4) 표 셀의 `\\|`를 셀 구분으로 잘라 내용이 밀리고 마지막 칸이 사라짐
+  (5) `-t base`가 --help 선택지에 있는데 build_hwpx 가 거부해 항상 실패
 
 build_hwpx.py(→lxml)를 호출하므로 lxml이 필요하다(test_gonmun과 동일 전제).
 사용법: python3 tests/test_md2hwpx.py
@@ -110,6 +111,12 @@ def main():
         # (4) 표 셀 안의 `\|` 는 셀 구분이 아니라 글자 `|`
         texts = convert_texts(d, "pipe", "| 구분 | 값 |\n|---|---|\n| a \\| b | 3 |\n")
         check("표 셀의 \\| 를 글자로 유지", texts == ["구분", "값", "a | b", "3"], f"{texts}")
+
+        # (5) --help 에 나오는 템플릿은 모두 실제로 변환된다 (base 포함)
+        for tpl in ("base", "gonmun", "report", "minutes", "proposal"):
+            out_t, r = convert(d, f"tpl-{tpl}", "# 제목\n\n본문.\n", "-t", tpl)
+            check(f"-t {tpl} 변환", r.returncode == 0 and out_t.is_file(),
+                  f"\n    {r.stderr.strip()[-200:]}")
 
     print(f"\n{PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0

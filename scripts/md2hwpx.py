@@ -598,13 +598,16 @@ def main():
 
     # 4. build_hwpx.py 호출
     build_script = SCRIPT_DIR / "build_hwpx.py"
-    cmd = [
-        sys.executable, str(build_script),
-        "--template", args.template,
+    cmd = [sys.executable, str(build_script)]
+    # base 는 모든 템플릿이 공유하는 뼈대라 build_hwpx 의 --template 선택지에 없다.
+    # --template 을 빼면 base 만으로 조립한다.
+    if args.template != "base":
+        cmd.extend(["--template", args.template])
+    cmd.extend([
         "--section", str(section_path),
         "--title", title,
         "--output", str(args.output),
-    ]
+    ])
     if args.creator:
         cmd.extend(["--creator", args.creator])
     if args.header:
