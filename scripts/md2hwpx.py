@@ -371,6 +371,20 @@ def strip_markdown_formatting(text: str) -> str:
     return display_text(text)
 
 
+def strip_run_formatting(text: str) -> str:
+    """run 하나의 인라인 문법을 지우되 앞뒤 공백은 남긴다.
+
+    `앞 **굵게** 뒤`는 ("앞 ", "굵게", " 뒤") 세 run으로 나뉜다. 띄어쓰기는
+    run 경계에 걸려 있으므로, display_text()의 strip()을 그대로 쓰면
+    `앞굵게뒤`로 붙는다.
+    """
+    if not text.strip():
+        return " " if text else ""
+    lead = text[: len(text) - len(text.lstrip())]
+    trail = text[len(text.rstrip()):]
+    return lead + strip_markdown_formatting(text) + trail
+
+
 def parse_markdown_table(lines: list[str]) -> tuple[list[str], list[list[str]]]:
     """마크다운 파이프 테이블 파싱. (headers, rows) 반환."""
     if len(lines) < 2:
@@ -525,8 +539,9 @@ def md_to_section(md_text: str, template: str = "report", *, base_dir: Path = Pa
         if '**' in stripped:
             # 볼드 혼합 텍스트
             runs = parse_inline_bold(stripped)
-            # strip markdown from each run
-            runs = [(sk, strip_markdown_formatting(t)) for sk, t in runs]
+            # strip markdown from each run (run 경계의 띄어쓰기는 보존)
+            runs = [(sk, strip_run_formatting(t)) for sk, t in runs]
+            runs = [(sk, t) for sk, t in runs if t]
             if len(runs) > 1:
                 builder.add_mixed_paragraph(runs, "body")
             else:
