@@ -70,6 +70,7 @@ from pathlib import Path
 SKILL_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SKILL_DIR / "scripts"))
 from hwpx_helpers import NS_DECL, next_id, reset_id, xml_escape  # noqa: E402
+from document_model import split_table_row  # noqa: E402
 import yoyak  # noqa: E402
 from yoyak import (cell, table, para, text_para, runs, pic, image_px, text_width,  # noqa: E402
                    content_table, write_hwpx, parse_front_matter, parse_approvers,
@@ -159,7 +160,7 @@ def parse_body(text: str) -> tuple[str, list]:
             rows = []
             while i < len(lines) and TABLE_ROW.match(lines[i]):
                 if not TABLE_SEP.match(lines[i]):
-                    rows.append([c.strip() for c in lines[i].strip().strip("|").split("|")])
+                    rows.append(split_table_row(lines[i]))
                 i += 1
             blocks.append(("table", rows))
             continue

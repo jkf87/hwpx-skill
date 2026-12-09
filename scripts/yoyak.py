@@ -66,6 +66,7 @@ from pathlib import Path
 SKILL_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SKILL_DIR / "scripts"))
 from hwpx_helpers import NS_DECL, next_id, reset_id, xml_escape  # noqa: E402
+from document_model import split_table_row  # noqa: E402
 
 HEADER = SKILL_DIR / "templates" / "yoyak" / "header.xml"
 BASE = SKILL_DIR / "templates" / "base"
@@ -164,7 +165,7 @@ def parse_body(text: str) -> tuple[str, list]:
             rows = []
             while i < len(lines) and TABLE_ROW.match(lines[i]):
                 if not TABLE_SEP.match(lines[i]):
-                    cells = [c.strip() for c in lines[i].strip().strip("|").split("|")]
+                    cells = split_table_row(lines[i])
                     rows.append(cells)
                 i += 1
             blocks.append(("table", rows))

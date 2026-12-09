@@ -3,6 +3,7 @@
 
 import hashlib
 import json
+import re
 import sys
 import tempfile
 import zipfile
@@ -118,6 +119,23 @@ with tempfile.TemporaryDirectory() as td:
     except one_shot.SpecError:
         source_rejected = True
     check("source 입력도 동일한 플레이스홀더 검사", source_rejected)
+
+    print("[표 셀 안의 \\| 는 글자]")
+    for kind in ("brief-report", "plan-report", "markdown"):
+        out = temp / f"pipe-{kind}.hwpx"
+        spec = production_example(kind, out)
+        spec["markdown"] = spec["markdown"].rstrip("\n") + (
+            "\n\n| 구분 | 값 |\n|---|---|\n| a \\| b | 3 |\n"
+        )
+        report = one_shot.build(spec, spec_dir=temp)
+        check(f"{kind}: 품질 게이트 통과", report["ok"], str(report.get("errors")))
+        texts = []
+        if out.is_file():
+            with zipfile.ZipFile(out) as zf:
+                section = zf.read("Contents/section0.xml").decode("utf-8")
+            texts = re.findall(r"<hp:t>([^<]*)</hp:t>", section)
+        check(f"{kind}: `a | b` 한 칸, `3` 보존",
+              "a | b" in texts and "3" in texts and "a \\" not in texts, str(texts[-4:]))
 
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

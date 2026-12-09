@@ -371,17 +371,30 @@ def strip_markdown_formatting(text: str) -> str:
     return display_text(text)
 
 
+def strip_run_formatting(text: str) -> str:
+    """run 하나의 인라인 문법을 지우되 앞뒤 공백은 남긴다.
+
+    `앞 **굵게** 뒤`는 ("앞 ", "굵게", " 뒤") 세 run으로 나뉜다. 띄어쓰기는
+    run 경계에 걸려 있으므로, display_text()의 strip()을 그대로 쓰면
+    `앞굵게뒤`로 붙는다.
+    """
+    if not text.strip():
+        return " " if text else ""
+    lead = text[: len(text) - len(text.lstrip())]
+    trail = text[len(text.rstrip()):]
+    return lead + strip_markdown_formatting(text) + trail
+
+
 def parse_markdown_table(lines: list[str]) -> tuple[list[str], list[list[str]]]:
     """마크다운 파이프 테이블 파싱. (headers, rows) 반환."""
     if len(lines) < 2:
         return [], []
-    header_line = lines[0].strip().strip('|')
-    headers = [h.strip() for h in header_line.split('|')]
+    from document_model import split_table_row
+    headers = split_table_row(lines[0])
 
     rows = []
     for line in lines[2:]:  # separator (lines[1]) 건너뛰기
-        row_line = line.strip().strip('|')
-        cells = [strip_markdown_formatting(c.strip()) for c in row_line.split('|')]
+        cells = [strip_markdown_formatting(c) for c in split_table_row(line)]
         rows.append(cells)
 
     return [strip_markdown_formatting(h) for h in headers], rows
@@ -525,8 +538,9 @@ def md_to_section(md_text: str, template: str = "report", *, base_dir: Path = Pa
         if '**' in stripped:
             # 볼드 혼합 텍스트
             runs = parse_inline_bold(stripped)
-            # strip markdown from each run
-            runs = [(sk, strip_markdown_formatting(t)) for sk, t in runs]
+            # strip markdown from each run (run 경계의 띄어쓰기는 보존)
+            runs = [(sk, strip_run_formatting(t)) for sk, t in runs]
+            runs = [(sk, t) for sk, t in runs if t]
             if len(runs) > 1:
                 builder.add_mixed_paragraph(runs, "body")
             else:
@@ -584,13 +598,16 @@ def main():
 
     # 4. build_hwpx.py 호출
     build_script = SCRIPT_DIR / "build_hwpx.py"
-    cmd = [
-        sys.executable, str(build_script),
-        "--template", args.template,
+    cmd = [sys.executable, str(build_script)]
+    # base 는 모든 템플릿이 공유하는 뼈대라 build_hwpx 의 --template 선택지에 없다.
+    # --template 을 빼면 base 만으로 조립한다.
+    if args.template != "base":
+        cmd.extend(["--template", args.template])
+    cmd.extend([
         "--section", str(section_path),
         "--title", title,
         "--output", str(args.output),
-    ]
+    ])
     if args.creator:
         cmd.extend(["--creator", args.creator])
     if args.header:

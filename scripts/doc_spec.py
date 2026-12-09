@@ -31,6 +31,9 @@ import zipfile
 from collections import Counter, defaultdict
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from document_model import split_table_row  # noqa: E402
+
 INNER_TAG = re.compile(r"<[^>]*>")
 T_RE = re.compile(r"<hp:t>(.*?)</hp:t>", re.S)
 
@@ -572,7 +575,7 @@ def parse_content(text: str) -> list:
         elif TABLE_ROW.match(ln):                      # 표
             rows = []
             while i < len(lines) and TABLE_ROW.match(lines[i]):
-                cells = [c.strip() for c in TABLE_ROW.match(lines[i]).group(1).split("|")]
+                cells = split_table_row(lines[i])
                 if not all(re.fullmatch(r":?-{2,}:?", c) for c in cells):
                     rows.append(cells)
                 i += 1

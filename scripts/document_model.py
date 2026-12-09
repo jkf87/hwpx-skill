@@ -36,6 +36,17 @@ def display_text(text: str) -> str:
     return html.unescape(text).strip()
 
 
+def split_table_row(line: str) -> list[str]:
+    """GFM 표 한 줄을 셀로 나눈다. `\\|`는 셀 구분이 아니라 글자 `|`이다."""
+    s = line.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|") and not s.endswith("\\|"):
+        s = s[:-1]
+    cells = re.split(r"(?<!\\)\|", s)
+    return [c.replace("\\|", "|").strip() for c in cells]
+
+
 @dataclass
 class Block:
     kind: str
@@ -110,7 +121,7 @@ def parse_document(text: str, base: Path) -> Document:
                 f"line {no}: hyperlink destinations are not supported by this generator"
             )
         if s.startswith("|") and s.endswith("|"):
-            cells = [c.strip() for c in s.strip("|").split("|")]
+            cells = split_table_row(s)
             if all(re.fullmatch(r":?-{2,}:?", c) for c in cells):
                 continue
             blocks.append(Block("table", no, [display_text(c) for c in cells]))
