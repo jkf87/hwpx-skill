@@ -389,13 +389,12 @@ def parse_markdown_table(lines: list[str]) -> tuple[list[str], list[list[str]]]:
     """마크다운 파이프 테이블 파싱. (headers, rows) 반환."""
     if len(lines) < 2:
         return [], []
-    header_line = lines[0].strip().strip('|')
-    headers = [h.strip() for h in header_line.split('|')]
+    from document_model import split_table_row
+    headers = split_table_row(lines[0])
 
     rows = []
     for line in lines[2:]:  # separator (lines[1]) 건너뛰기
-        row_line = line.strip().strip('|')
-        cells = [strip_markdown_formatting(c.strip()) for c in row_line.split('|')]
+        cells = [strip_markdown_formatting(c) for c in split_table_row(line)]
         rows.append(cells)
 
     return [strip_markdown_formatting(h) for h in headers], rows

@@ -5,6 +5,7 @@
   (1) py3.9에서 `list[...] | None` 어노테이션으로 import 시 크래시 (from __future__ 누락)
   (2) PrvText 미생성 → fill_hwpx check --strict가 raw('빈 페이지')로 차단
   (3) `앞 **굵게** 뒤`의 run 경계 띄어쓰기가 사라져 `앞굵게뒤`로 붙음
+  (4) 표 셀의 `\\|`를 셀 구분으로 잘라 내용이 밀리고 마지막 칸이 사라짐
 
 build_hwpx.py(→lxml)를 호출하므로 lxml이 필요하다(test_gonmun과 동일 전제).
 사용법: python3 tests/test_md2hwpx.py
@@ -105,6 +106,10 @@ def main():
         check("굵게 앞뒤 공백 보존", ["앞 ", "굵게", " 뒤"] == texts[:3], f"{texts}")
         check("굵게로 시작하는 문단의 뒤 공백 보존",
               ["처음", " 굵게와 기울임 끝"] == texts[3:5], f"{texts}")
+
+        # (4) 표 셀 안의 `\|` 는 셀 구분이 아니라 글자 `|`
+        texts = convert_texts(d, "pipe", "| 구분 | 값 |\n|---|---|\n| a \\| b | 3 |\n")
+        check("표 셀의 \\| 를 글자로 유지", texts == ["구분", "값", "a | b", "3"], f"{texts}")
 
     print(f"\n{PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0
