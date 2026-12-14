@@ -68,6 +68,8 @@ python3 scripts/map_preflight.py residue out.hwpx --against base.hwpx
 
 ## 설치
 
+로컬 환경을 먼저 구성하기 전에 흐름을 확인하려면 별도 계정·키 설정 없이 [브라우저에서 HWPX 기안문·양식 채우기 워크플로우를 실행](https://socialistic.ai/ko/skill/hwpx-skill-70fc18?utm_source=github&utm_medium=readme&utm_campaign=20261208-gov-doc-application-prep&utm_content=hyperlink)해 볼 수 있습니다(단, `.hwp`→`.hwpx` 변환은 Windows 한컴 COM 우선·`rhwp` WASM 폴백 구조이며 최종 페이지 검토는 한컴오피스에서 확인 필요).
+
 원샷 문서 생성과 계약 검사는 Python 3.9 이상을 지원합니다. 텍스트 추출(`scripts/text_extract.py`) 등 `python-hwpx`를 사용하는 도구는 Python 3.10 이상이 필요합니다. 사용할 Python 버전의 가상환경에서 설치합니다.
 
 ```bash
